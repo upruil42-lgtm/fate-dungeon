@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0d0b09" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>命运地牢 · 原型</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./src/styles.css" />
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<div id="app">
+  <canvas id="scene"></canvas>
+  <div id="vignette"></div>
+
+  <div id="dice-layer"></div>
+
+  <div id="hud-stack" class="hidden">
+    <header id="enemy-panel" class="hidden">
+      <div class="ep-row">
+        <span id="enemy-name">敌人</span>
+        <span id="enemy-intent" class="intent"></span>
+      </div>
+      <div class="bar enemy">
+        <div id="enemy-hp-fill" class="fill"></div>
+        <span id="enemy-hp-text" class="bar-text"></span>
+      </div>
+      <div id="enemy-status" class="status-row"></div>
+    </header>
+
+    <aside id="player-panel">
+      <div class="pp-name" id="player-name">赌徒</div>
+      <div class="bar player">
+        <div id="player-hp-fill" class="fill"></div>
+        <span id="player-hp-text" class="bar-text"></span>
+      </div>
+      <div class="pp-stats">
+        <span id="player-block" class="block-chip hidden">格挡 0</span>
+        <span id="player-gold" class="gold-chip">0</span>
+        <button id="btn-charinfo" class="btn tiny" title="查看角色技能">☰</button>
+      </div>
+      <div id="player-status" class="status-row"></div>
+      <div id="relic-row" class="relic-row"></div>
+    </aside>
+  </div>
+
+  <div id="hint"></div>
+
+  <footer id="bottom">
+    <div id="hand"></div>
+    <div id="actions">
+      <button id="btn-active" class="btn active-btn">⚡ <span class="k">3</span></button>
+      <button id="btn-reroll" class="btn">重投 <span class="k">2</span></button>
+      <button id="btn-end" class="btn primary">结束回合</button>
+    </div>
+  </footer>
+
+  <div id="banner" class="hidden"><span></span></div>
+  <div id="overlay"></div>
+</div>
+
+<div id="rotate-hint" class="hidden">
+  <div class="rh-icon">📱<span>→</span>🖥️</div>
+  <div class="rh-title">横屏体验更佳</div>
+  <div class="rh-sub">把手机横过来，地牢画面会更大更完整</div>
+  <button id="rh-dismiss" class="btn">继续竖屏游玩</button>
+</div>
+
+<div id="tooltip" class="hidden"></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,130 @@
+import { intentText, intentClass } from '../data/enemies.js';
+import { RELICS } from '../data/relics.js';
+
+const STATUS_META = {
+  vulnerable: { label: '易伤', cls: 'vuln' },
+  weak: { label: '虚弱', cls: 'weak' },
+  poison: { label: '中毒', cls: 'poison' },
+  thorns: { label: '荆棘', cls: 'thorns' },
+  rage: { label: '战意', cls: 'rage' },
+  noReroll: { label: '禁重投', cls: 'seal' }
+};
+
+const $ = id => document.getElementById(id);
+
+export class HUD {
+  constructor() {
+    this.enemyPanel = $('enemy-panel');
+    this.enemyName = $('enemy-name');
+    this.enemyIntent = $('enemy-intent');
+    this.enemyHpFill = $('enemy-hp-fill');
+    this.enemyHpText = $('enemy-hp-text');
+    this.enemyStatus = $('enemy-status');
+
+    this.playerHpFill = $('player-hp-fill');
+    this.playerHpText = $('player-hp-text');
+    this.playerName = $('player-name');
+    this.playerBlock = $('player-block');
+    this.playerGold = $('player-gold');
+    this.playerStatus = $('player-status');
+    this.relicRow = $('relic-row');
+
+    this.btnReroll = $('btn-reroll');
+    this.btnActive = $('btn-active');
+    this.btnEnd = $('btn-end');
+    this.hint = $('hint');
+    this.banner = $('banner');
+  }
+
+  statusChips(bag) {
+    return Object.entries(bag || {})
+      .filter(([, v]) => v > 0)
+      .map(([k, v]) => {
+        const m = STATUS_META[k] || { label: k, cls: '' };
+        return `<span class="status-chip ${m.cls}">${m.label} ${v}</span>`;
+      })
+      .join('');
+  }
+
+  update(battle, ui) {
+    if (!battle) return;
+    const ch = battle.character;
+    if (ch) {
+      this.playerName.textContent = `${ch.name} · ${ch.passiveName}`;
+      this.playerName.title = ch.passiveDesc;
+      this.playerName.classList.toggle('active-passive', !!battle.lowHpActive);
+    }
+
+    const e = battle.enemy;
+    this.enemyPanel.classList.remove('hidden');
+    this.enemyName.textContent = e.name;
+    this.enemyHpFill.style.width = `${Math.max(0, (e.hp / e.maxHp) * 100)}%`;
+    this.enemyHpText.textContent = `${e.hp} / ${e.maxHp}${e.block ? `  ⛨${e.block}` : ''}`;
+    this.enemyStatus.innerHTML = this.statusChips(e.statuses);
+
+    const move = e.move;
+    if (move) {
+      this.enemyIntent.className = `intent ${intentClass(move)}`;
+      const extra = move.kind === 'attack' && battle.stat('enemy', 'weak') > 0
+        ? ` (${Math.floor(move.dmg * 0.75)}${move.hits > 1 ? '×' + move.hits : ''})`
+        : '';
+      this.enemyIntent.textContent = intentText(move) + extra;
+    } else {
+      this.enemyIntent.textContent = '';
+    }
+
+    const hpPct = Math.max(0, (battle.hp / battle.maxHp) * 100);
+    this.playerHpFill.style.width = `${hpPct}%`;
+    this.playerHpText.textContent = `${battle.hp} / ${battle.maxHp}`;
+    this.playerBlock.textContent = `格挡 ${battle.block}`;
+    this.playerBlock.classList.toggle('hidden', battle.block <= 0);
+    this.playerGold.textContent = battle.run.gold;
+    this.playerStatus.innerHTML = this.statusChips(battle.player.statuses);
+
+    this.relicRow.innerHTML = battle.run.relics
+      .map(id => {
+        const r = RELICS[id];
+        return `<div class="relic" title="${r.name}：${r.desc}">${r.icon}</div>`;
+      })
+      .join('');
+
+    this.btnReroll.querySelector('.k').textContent =
+      `${battle.rerollsLeft}/${battle.rerollPool}`;
+    this.btnReroll.disabled = !battle.canReroll();
+    this.btnReroll.title = `重投所有未锁定骰子。本回合还可 ${battle.rerollsLeft} 次，本场剩余 ${battle.rerollPool} 次。`;
+
+    const ch2 = battle.character;
+    if (ch2 && ch2.activeName) {
+      this.btnActive.classList.remove('hidden');
+      this.btnActive.querySelector('.k').textContent = battle.activeLeft;
+      this.btnActive.title = `主动 · ${ch2.activeName}：${ch2.activeDesc}`;
+      this.btnActive.disabled = !battle.canActive();
+    } else {
+      this.btnActive.classList.add('hidden');
+    }
+
+    this.btnEnd.disabled = battle.phase !== 'player';
+
+    if (ui.hintText) {
+      this.hint.textContent = ui.hintText;
+      this.hint.classList.add('show');
+    } else {
+      this.hint.classList.remove('show');
+    }
+  }
+
+  hideEnemy() {
+    this.enemyPanel.classList.add('hidden');
+  }
+
+  showBanner(text) {
+    this.banner.querySelector('span').textContent = text;
+    this.banner.classList.remove('hidden');
+    const span = this.banner.querySelector('span');
+    span.style.animation = 'none';
+    void span.offsetWidth;
+    span.style.animation = '';
+    clearTimeout(this._bt);
+    this._bt = setTimeout(() => this.banner.classList.add('hidden'), 1100);
+  }
+}
