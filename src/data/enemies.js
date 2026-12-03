@@ -98,7 +98,48 @@ export const ENEMIES = {
   }
 };
 
-export const TIER_LABEL = { normal: '普通', elite: '精英', boss: 'BOSS' };
+// 章末守卫：复用现有贴片（shape/color），换名 + 加血 + 一条新意图，零新美术。
+// 放在 ENEMIES 里注册，BattleSystem / EnemyView / 意图系统都无需改动。
+export const GUARDIANS = {
+  rotLord: {
+    id: 'rotLord', name: '腐化之主', hp: 96, tier: 'elite',
+    color: 0x3f7a4b, shape: 'blob', guardian: true,
+    moves: [
+      { id: 'a1', kind: 'attack', name: '腐潮', dmg: 17, weight: 3,
+        effects: [{ t: 'status', who: 'player', key: 'poison', val: 3 }] },
+      { id: 'a2', kind: 'attack', name: '碾压', dmg: 20, weight: 2 },
+      { id: 'u1', kind: 'buff', name: '增殖', block: 16, heal: 10, weight: 2 },
+      { id: 'd1', kind: 'defend', name: '淤泥壁', block: 12, weight: 1 }
+    ]
+  },
+  bloodPriest: {
+    id: 'bloodPriest', name: '血月大祭司', hp: 112, tier: 'elite',
+    color: 0xc2453f, shape: 'hood', guardian: true,
+    moves: [
+      { id: 'a1', kind: 'attack', name: '血祭', dmg: 18, weight: 3,
+        effects: [{ t: 'status', who: 'player', key: 'poison', val: 3 }] },
+      { id: 'a2', kind: 'attack', name: '双刃', dmg: 11, hits: 2, weight: 2 },
+      { id: 'c1', kind: 'curse', name: '禁咒', weight: 2,
+        effects: [{ t: 'addCard', card: 'curse', val: 1 }] },
+      { id: 'b1', kind: 'buff', name: '血月祷言', block: 14, heal: 12, weight: 1 }
+    ]
+  },
+  diceKing: {
+    id: 'diceKing', name: '骰魔像王', hp: 138, tier: 'elite',
+    color: 0x9a8a6a, shape: 'spike', guardian: true,
+    moves: [
+      { id: 'a1', kind: 'attack', name: '王之重拳', dmg: 22, weight: 3 },
+      { id: 's1', kind: 'seal', name: '吞骰', weight: 2 },
+      { id: 'a2', kind: 'attack', name: '碎石狂潮', dmg: 12, hits: 2, weight: 2,
+        effects: [{ t: 'status', who: 'player', key: 'vulnerable', val: 2 }] },
+      { id: 'd1', kind: 'defend', name: '王座装甲', block: 20, weight: 2 }
+    ]
+  }
+};
+
+Object.assign(ENEMIES, GUARDIANS);
+
+export const TIER_LABEL = { normal: '普通', elite: '精英', boss: 'BOSS', guardian: '章末守卫' };
 
 export function intentText(move) {
   if (!move) return '';

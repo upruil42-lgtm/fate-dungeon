@@ -1,5 +1,5 @@
 import { intentText, intentClass } from '../data/enemies.js';
-import { RELICS } from '../data/relics.js';
+import { RELICS, RELIC_SETS, RELIC_SET_IDS, setProgress } from '../data/relics.js';
 import { PATTERN_INFO } from '../game/DiceSystem.js';
 
 const STATUS_META = {
@@ -29,6 +29,7 @@ export class HUD {
     this.playerGold = $('player-gold');
     this.playerStatus = $('player-status');
     this.patternChip = $('pattern-chip');
+    this.setRow = $('set-row');
     this.relicRow = $('relic-row');
 
     this.btnReroll = $('btn-reroll');
@@ -96,10 +97,30 @@ export class HUD {
       battle.pattern === 'high' ? '—' : (battle.patternUsed ? '已用' : '可用');
     this.patternChip.title = `当前骰型「${pat.name}」：${pat.desc}。本回合首张付费牌触发一次。`;
 
+    // 套装进度徽章：只显示已持有 ≥1 件的套装，集齐后高亮常驻
+    const setHtml = RELIC_SET_IDS.map(id => {
+      const s = RELIC_SETS[id];
+      const p = setProgress(battle.run, id);
+      if (!p.owned.length) return '';
+      const names = p.owned.map(rid => RELICS[rid].name).join('、');
+      const tip = `${s.name}：已有 ${names}（${p.owned.length}/${p.need}）。激活效果：${s.bonus}`;
+      return `<div class="set-badge ${s.tone}${p.active ? ' active' : ''}" title="${tip}">`
+        + `<span class="sb-icon">${s.icon}</span>`
+        + `<span class="sb-name">${s.name}</span>`
+        + `<span class="sb-prog">${p.owned.length}/${p.need}</span>`
+        + `</div>`;
+    }).join('');
+    this.setRow.innerHTML = setHtml;
+    this.setRow.classList.toggle('hidden', !setHtml);
+
     this.relicRow.innerHTML = battle.run.relics
       .map(id => {
         const r = RELICS[id];
-        return `<div class="relic" title="${r.name}：${r.desc}">${r.icon}</div>`;
+        const s = r.set ? RELIC_SETS[r.set] : null;
+        const tip = s
+          ? `${r.name}：${r.desc}【${s.name} 组件 · ${s.bonusShort}】`
+          : `${r.name}：${r.desc}`;
+        return `<div class="relic${s ? ' set-member' : ''}" title="${tip}">${r.icon}</div>`;
       })
       .join('');
 

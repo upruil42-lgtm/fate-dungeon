@@ -10,7 +10,8 @@ import {
 } from './game/GameState.js';
 import { CARDS, costHint } from './data/cards.js';
 import { ENEMIES } from './data/enemies.js';
-import { RELIC_POOL } from './data/relics.js';
+import { CHAPTERS, modifierOf, isFinalChapter } from './data/chapters.js';
+import { RELIC_POOL, hasSet, activeSets } from './data/relics.js';
 import { rollEvent } from './data/events.js';
 import { selectionValid, PATTERN_INFO } from './game/DiceSystem.js';
 import { cardEl } from './ui/CardUI.js';
@@ -339,6 +340,27 @@ function floatText(target, text, kind) {
   setTimeout(() => el.remove(), 900);
 }
 
+// ---------- 套装激活提示 ----------
+// 弹窗（奖励/商店/宝箱）层级高于战斗 banner，因此用独立的顶层 toast。
+function showSetToast(set) {
+  const el = document.createElement('div');
+  el.className = 'set-toast';
+  el.innerHTML = `<span class="st-icon">${set.icon}</span><span class="st-body"><b>套装激活 · ${set.name}</b><small>${set.bonusShort}</small></span>`;
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), 420);
+  }, 2800);
+}
+
+// 统一发放遗物：新激活的套装弹 toast（sfx 与调用方分开，避免双重音效）
+function grantRelic(id) {
+  const unlocked = applyRelic(run, id);
+  for (const s of unlocked) showSetToast(s);
+  return unlocked;
+}
+
 function markRolling(dice, on) {
   for (const d of dice) {
     const el = tags.get(d.uid);
@@ -498,6 +520,8 @@ async function startBattle(node) {
     enemyId: node.enemy,
     run,
     depth: node.row,
+    chapter: node.chapter || 0,
+    guardian: !!node.guardian,
     hooks: makeHooks()
   });
   enemyView.spawn(ENEMIES[node.enemy]);
@@ -525,15 +549,24 @@ async function onBattleEnd(win) {
   await enemyView.die();
   await sleep(320);
 
+  const mod = modifierOf(node.chapter || 0);
   let gold = goldReward(node);
-  if (run.relics.includes('goldDice')) gold += 12;
+  // 套装「幸运三件套」：胜利金币 +12 → +20
+  if (run.relics.includes('goldDice')) gold += hasSet(run, 'fortune') ? 20 : 12;
   if (run.goldBoost) gold = Math.round(gold * run.goldBoost);
+  // 章节规则「王座的赌注」：终幕金币 +50%
+  if (mod.goldMult) gold = Math.round(gold * mod.goldMult);
   run.gold += gold;
 
   let relicId = null;
   if (node.type === 'elite') {
     relicId = rollRelic(run);
-    applyRelic(run, relicId);
+    grantRelic(relicId);
+    // 章节规则「墓窟之塞」：精英/守卫额外掉落 1 件遗物
+    if (mod.relicBonus) {
+      const extra = rollRelic(run);
+      if (extra) grantRelic(extra);
+    }
   }
 
   hud.hideEnemy();
@@ -552,9 +585,19 @@ async function onBattleEnd(win) {
   const pick = i => {
     run.deck.push(cards[i]);
     sfx('reward');
-    showMap();
+    afterReward();
   };
-  mount(Screens.buildReward({ gold, cards, relic: relicId }, pick, () => showMap()));
+  mount(Screens.buildReward({ gold, cards, relic: relicId }, pick, afterReward));
+
+  // 章末守卫击败后，领完战利品弹章节转场卡，再进入下一章
+  function afterReward() {
+    if (node.guardian && !isFinalChapter(node.chapter || 0)) {
+      sfx('reward');
+      mount(Screens.buildChapterTransition(node.chapter || 0, showMap));
+    } else {
+      showMap();
+    }
+  }
 }
 
 function showCampfire() {
@@ -598,7 +641,7 @@ function showShop() {
     () => {
       if (!stock.relic || run.gold < stock.relic.price) return;
       run.gold -= stock.relic.price;
-      applyRelic(run, stock.relic.id);
+      grantRelic(stock.relic.id);
       stock.relic = null;
       sfx('reward');
       render();
@@ -627,7 +670,7 @@ function showTreasure() {
     return;
   }
   mount(Screens.buildTreasure(avail, id => {
-    applyRelic(run, id);
+    grantRelic(id);
     sfx('reward');
     advance(run);
     showMap();
@@ -636,12 +679,18 @@ function showTreasure() {
 
 function showEvent() {
   run.seenEvents = run.seenEvents || [];
-  const ev = rollEvent(run, run.seenEvents);
+  const node = currentNode(run);
+  const ev = rollEvent(run, run.seenEvents, node ? node.chapter : null);
   run.seenEvents.push(ev.id);
   mount(Screens.buildEvent(ev, run, i => {
     const choice = ev.choices[i];
     if (choice.disabled && choice.disabled(run)) return;
+    // 事件内部可能发放遗物（锈蚀宝箱），同样要弹套装激活提示
+    const beforeSets = new Set(activeSets(run).map(s => s.id));
     const msg = choice.apply(run);
+    for (const s of activeSets(run)) {
+      if (!beforeSets.has(s.id)) showSetToast(s);
+    }
     sfx('reward');
     if (run.hp <= 0) {
       mount(Screens.buildEnd(false, run, restart));
@@ -680,7 +729,7 @@ function startGame() {
 window.__debug = {
   get run() { return run; },
   get battle() { return battle; },
-  showShop, showEvent, showTreasure, showCampfire,
+  showShop, showEvent, showTreasure, showCampfire, grantRelic,
   // 单独召唤一只怪物（截图/建模预览用），不进入真实战斗
   spawnEnemy(id) {
     const e = ENEMIES[id];

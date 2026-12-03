@@ -1,11 +1,9 @@
 import { CHARACTERS, DEFAULT_CHARACTER_ID } from '../data/characters.js';
 import { REWARD_POOL, cardPrice, CARDS } from '../data/cards.js';
-import { RELIC_POOL } from '../data/relics.js';
+import { RELICS, RELIC_POOL, RELIC_SETS, activeSets } from '../data/relics.js';
 import { CONTRACTS, MAX_CONTRACTS } from '../data/contracts.js';
+import { CHAPTERS, ROWS_PER_CHAPTER, isFinalChapter } from '../data/chapters.js';
 import { shuffle, pick } from '../util/tween.js';
-
-const NORMAL_POOL = ['slime', 'skeleton', 'bats', 'cultist', 'warlock', 'moslime'];
-const ELITE_POOL = ['gargoyle', 'golem'];
 
 export const NODE_META = {
   battle:   { icon: '⚔', label: '战斗' },
@@ -17,52 +15,44 @@ export const NODE_META = {
   boss:     { icon: '♛', label: 'BOSS' }
 };
 
-// 12 层分支 + 1 层 Boss。每层 2~5 个节点，横向也大范围分岔。
-const ROW_COUNTS = [2, 3, 4, 3, 5, 3, 4, 3, 5, 3, 4, 2];
-const LAST_ROW = ROW_COUNTS.length - 1;
-
 const rnd = n => Math.floor(Math.random() * n);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-function buildTypes() {
-  const rows = ROW_COUNTS.map(n => new Array(n).fill('battle'));
-  const used = { elite: 0, shop: 0, treasure: 0, campfire: 0, event: 0 };
-  const shopRows = new Set();
-  const campRows = new Set();
+// 每章内部 3 层分支的节点类型：不刷精英（精英只在章末守卫位），
+// 保证「本章敌人池 = 本章氛围」，事件也只从本章事件池里抽。
+function buildChapterTypes(ch) {
+  const cfg = CHAPTERS[ch];
+  const counts = cfg.rows;
+  const rows = counts.map(n => new Array(n).fill('battle'));
+  const used = { shop: 0, treasure: 0, campfire: 0, event: 0 };
 
-  for (let r = 1; r <= LAST_ROW; r++) {
+  for (let r = 0; r < rows.length; r++) {
     for (let c = 0; c < rows[r].length; c++) {
-      if (r === LAST_ROW) { rows[r][c] = 'campfire'; continue; }
-
       const opts = [];
       const add = (t, w) => { for (let i = 0; i < w; i++) opts.push(t); };
-      add('battle', Math.max(3, 9 - r));
-      add('event', r < 5 ? 6 : 3);
-      if (r >= 2 && used.elite < 4) add('elite', 4);
-      if (r >= 2 && used.shop < 3 && !shopRows.has(r)) add('shop', 3);
-      if (used.treasure < 4 && r >= 1) add('treasure', 3);
-      if (r >= 2 && used.campfire < 3 && !campRows.has(r) && !campRows.has(r - 1)) add('campfire', 3);
+      add('battle', Math.max(4, 10 - r * 2));
+      add('event', 3);
+      if (used.shop < 1 && r >= 1) add('shop', 3);
+      if (used.treasure < 1) add('treasure', 3);
+      if (used.campfire < 1 && r >= 1) add('campfire', 3);
 
       const t = opts[rnd(opts.length)];
       rows[r][c] = t;
-      used[t]++;
-      if (t === 'shop') shopRows.add(r);
-      if (t === 'campfire') campRows.add(r);
+      if (used[t] !== undefined) used[t]++;
     }
   }
-
-  // 保底：至少 1 个精英、1 个商店、2 个事件
-  const replaceSome = (type, need, fromRow) => {
-    let missing = need - used[type];
-    for (let r = fromRow; r < LAST_ROW && missing > 0; r++) {
-      for (let c = 0; c < rows[r].length && missing > 0; c++) {
-        if (rows[r][c] === 'battle') { rows[r][c] = type; missing--; }
+  // 保底：每章至少 1 个事件、1 个商店、1 个篝火（第 1 层不刷篝火/商店）
+  const ensure = (type, fromRow) => {
+    if (used[type] > 0) return;
+    for (let r = fromRow; r < rows.length; r++) {
+      for (let c = 0; c < rows[r].length; c++) {
+        if (rows[r][c] === 'battle') { rows[r][c] = type; used[type]++; return; }
       }
     }
   };
-  if (!used.elite) replaceSome('elite', 2, 3);
-  if (!used.shop) replaceSome('shop', 1, 2);
-  if (used.event < 3) replaceSome('event', 3, 1);
+  ensure('event', 0);
+  ensure('shop', 1);
+  ensure('campfire', 1);
   return rows;
 }
 
@@ -82,36 +72,59 @@ function linkRows(a, b) {
   for (let i = 0; i < n; i++) add(i, mapIndex(i, n, m));
 }
 
-function enemyFor(type) {
-  if (type === 'elite') return ELITE_POOL[rnd(ELITE_POOL.length)];
-  if (type === 'boss') return 'fateDice';
-  return NORMAL_POOL[rnd(NORMAL_POOL.length)];
+function enemyFor(type, chapter) {
+  const cfg = CHAPTERS[chapter] || CHAPTERS[0];
+  return cfg.enemies[rnd(cfg.enemies.length)];
 }
 
 export function buildMap() {
-  const types = buildTypes();
-  const rows = types.map((list, r) => list.map((type, i) => {
-    const n = list.length;
-    const jitter = n === 1 ? 0 : (Math.random() - 0.5) * 0.07;
-    return {
-      id: `n${r}-${i}`,
-      row: r,
-      col: clamp((i + 0.5) / n + jitter, 0.07, 0.93),
-      type,
-      enemy: enemyFor(type),
+  const rows = [];
+  let rowOffset = 0;
+  let prevGuardian = null;
+
+  for (let ch = 0; ch < CHAPTERS.length; ch++) {
+    const cfg = CHAPTERS[ch];
+    const types = buildChapterTypes(ch);
+    const chapterRows = types.map((list, r) => list.map((type, i) => {
+      const n = list.length;
+      const jitter = n === 1 ? 0 : (Math.random() - 0.5) * 0.07;
+      return {
+        id: `n${rowOffset + r}-${i}`,
+        row: rowOffset + r,
+        chapter: ch,
+        col: clamp((i + 0.5) / n + jitter, 0.07, 0.93),
+        type,
+        enemy: enemyFor(type, ch),
+        next: []
+      };
+    }));
+
+    for (let r = 0; r < chapterRows.length - 1; r++) linkRows(chapterRows[r], chapterRows[r + 1]);
+    // 上一章守卫 → 本章首层：串起整条路线
+    if (prevGuardian) linkRows(prevGuardian, chapterRows[0]);
+    rows.push(...chapterRows);
+    rowOffset += chapterRows.length;
+
+    // 章末守卫：最终章是命运之骰（保留 type='boss'），前三章是精英守卫
+    const final = isFinalChapter(ch);
+    const guardianRow = [{
+      id: final ? 'boss' : `guardian-${ch}`,
+      row: rowOffset,
+      chapter: ch,
+      col: 0.5,
+      type: final ? 'boss' : 'elite',
+      guardian: true,
+      guardianName: cfg.guardianName,
+      enemy: cfg.guardian,
       next: []
-    };
-  }));
+    }];
+    linkRows(chapterRows[chapterRows.length - 1], guardianRow);
+    rows.push(guardianRow);
+    rowOffset += 1;
+    prevGuardian = guardianRow;
+  }
 
-  const bossRow = [{
-    id: 'boss', row: rows.length, col: 0.5, type: 'boss', enemy: 'fateDice', next: []
-  }];
-
-  for (let r = 0; r < rows.length - 1; r++) linkRows(rows[r], rows[r + 1]);
-  linkRows(rows[rows.length - 1], bossRow);
-
-  const all = [...rows, bossRow];
-  return { rows: all, totalRows: all.length };
+  return { rows, totalRows: rows.length, chapters: CHAPTERS.map(c => ({ id: c.id, name: c.name })) };
 }
 
 export function newRun(characterId = DEFAULT_CHARACTER_ID, contractIds = []) {
@@ -179,8 +192,16 @@ export function advance(run) {
 
 export function floorLabel(run) {
   const node = currentNode(run);
-  const row = node ? node.row + 1 : 1;
-  return `第 ${row} / ${run.map.totalRows} 层`;
+  if (!node) return CHAPTERS[0].name;
+  const ch = CHAPTERS[node.chapter] || CHAPTERS[0];
+  if (node.guardian) return `${ch.name} · 章末守卫`;
+  const firstRowOfChapter = run.map.rows.find(r => r[0] && r[0].chapter === node.chapter);
+  const local = firstRowOfChapter ? node.row - firstRowOfChapter[0].row + 1 : 1;
+  return `${ch.name} · ${local}/${ch.rows.length + 1}`;
+}
+
+export function chapterOfNode(node) {
+  return node && typeof node.chapter === 'number' ? node.chapter : 0;
 }
 
 export function rewardPool(run) {
@@ -213,16 +234,28 @@ export function rollCardRewards(run, count = 3) {
 export function rollRelic(run) {
   const avail = RELIC_POOL.filter(id => !run.relics.includes(id));
   if (!avail.length) return null;
-  return pick(avail);
+  // 套装趋同：已持有同套装的其他遗物时，该套装剩余成员权重 ×4，
+  // 让"收集套装"成为可追求的目标，而不是纯随机撞运气。
+  const weighted = [];
+  for (const id of avail) {
+    const setId = RELICS[id] && RELICS[id].set;
+    const inProgress = setId && RELIC_SETS[setId].members.some(m => m !== id && run.relics.includes(m));
+    const w = inProgress ? 4 : 1;
+    for (let i = 0; i < w; i++) weighted.push(id);
+  }
+  return pick(weighted);
 }
 
+// 返回本次新激活的套装对象数组（供 UI 弹提示）；无效/重复遗物返回空数组
 export function applyRelic(run, id) {
-  if (!id || run.relics.includes(id)) return;
+  if (!id || !RELICS[id] || run.relics.includes(id)) return [];
+  const before = new Set(activeSets(run).map(s => s.id));
   run.relics.push(id);
   if (id === 'stoneHeart') {
     run.maxHp += 15;
     run.hp = Math.min(run.maxHp, run.hp + 15);
   }
+  return activeSets(run).filter(s => !before.has(s.id));
 }
 
 export function rollShop(run) {

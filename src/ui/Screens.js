@@ -1,16 +1,25 @@
-import { NODE_META, findNode, nodeState } from '../game/GameState.js';
+import { NODE_META, findNode, nodeState, floorLabel } from '../game/GameState.js';
 import { cardEl } from './CardUI.js';
 import { CARDS } from '../data/cards.js';
-import { RELICS } from '../data/relics.js';
+import { RELICS, RELIC_SETS, activeSets } from '../data/relics.js';
 import { CHARACTERS, CHARACTER_IDS } from '../data/characters.js';
 import { COLORS } from '../data/dice.js';
 import { CONTRACTS, CONTRACT_IDS, MAX_CONTRACTS } from '../data/contracts.js';
+import { CHAPTERS } from '../data/chapters.js';
 
 function h(tag, cls, html) {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
   if (html != null) el.innerHTML = html;
   return el;
+}
+
+// 遗物卡片的套装角标（散件返回空串）
+function relicSetNote(id) {
+  const setId = RELICS[id] && RELICS[id].set;
+  if (!setId) return '';
+  const s = RELIC_SETS[setId];
+  return `<div class="relic-set-note">${s.icon} ${s.name} 组件 · 集齐：${s.bonusShort}</div>`;
 }
 
 /* ---------------- 标题 / 角色选择 ---------------- */
@@ -162,8 +171,9 @@ export function buildCharInfo(run, battle, onClose) {
   const activeRow = c.activeName
     ? `<div class="cd-section cd-active"><h4>主动 · ${c.activeName}${battle ? ` <span class="cd-uses">剩 ${battle.activeLeft} 次</span>` : ''}</h4><p>${c.activeDesc}</p></div>`
     : '';
+  const setText = activeSets(run).map(s => `${s.name}（${s.bonusShort}）`).join('、');
   const rerollRow = battle
-    ? `<div class="cd-section"><h4>本战状态</h4><p>重投剩余 <b>${battle.rerollPool}</b> 次（每回合至多 ${battle.rerollTurnCap} 次）${run.relics.length ? ` · 遗物：${run.relics.map(id => RELICS[id].name).join('、')}` : ''}</p></div>`
+    ? `<div class="cd-section"><h4>本战状态</h4><p>重投剩余 <b>${battle.rerollPool}</b> 次（每回合至多 ${battle.rerollTurnCap} 次）${run.relics.length ? ` · 遗物：${run.relics.map(id => RELICS[id].name).join('、')}` : ''}${setText ? ` · <b class="em-gold">套装：${setText}</b>` : ''}</p></div>`
     : '';
 
   el.innerHTML = `
@@ -188,6 +198,29 @@ export function buildCharInfo(run, battle, onClose) {
   return el;
 }
 
+/* ---------------- 章节转场 ---------------- */
+
+export function buildChapterTransition(chapter, onContinue) {
+  const next = CHAPTERS[chapter + 1] || CHAPTERS[chapter];
+  const prev = CHAPTERS[chapter] || CHAPTERS[0];
+  const el = h('div', 'screen chapter-transition');
+  el.innerHTML = `
+    <div class="ct-chapter">${prev.name} · 已征服</div>
+    <div class="ct-divider"></div>
+    <div class="ct-subtitle">${next.subtitle}</div>
+    <h2 class="ct-name">${next.name}</h2>
+    <div class="ct-flavor">${next.flavor}</div>
+    <div class="ct-rule">
+      <div class="ct-rule-label">本章规则 · ${next.ruleName}</div>
+      <div class="ct-rule-text">${next.ruleText}</div>
+    </div>
+  `;
+  const btn = h('button', 'btn primary ct-go', '踏入下一幕');
+  btn.onclick = onContinue;
+  el.appendChild(btn);
+  return el;
+}
+
 /* ---------------- 地图 ---------------- */
 
 const BOARD_W_MAX = 1500;
@@ -199,8 +232,20 @@ export function buildMap(run, onEnter, onDeck, onChar) {
   const BOARD_W = availW;
   const headH = 46;
   const availH = Math.max(300, window.innerHeight - headH - 28);
-  const ROW_H = Math.max(compact ? 56 : 54, Math.min(compact ? 92 : 118, Math.floor(availH / run.map.totalRows)));
+  const ROW_H = Math.max(compact ? 56 : 54, Math.min(compact ? 92 : 118, Math.floor(availH / (run.map.totalRows + CHAPTERS.length))));
   const NODE_SIZE = Math.max(compact ? 46 : 44, Math.min(compact ? 54 : 66, ROW_H - 10));
+  const BAND_H = compact ? 26 : 34;
+
+  // 每章首行的 row 索引；节点 y 需累加其上方章节带的高度
+  const chapterFirstRow = CHAPTERS.map((_, ch) => {
+    const row = run.map.rows.find(r => r[0] && r[0].chapter === ch);
+    return row ? row[0].row : 0;
+  });
+  const bandsAbove = row => chapterFirstRow.filter(fr => fr <= row).length;
+  const yOf = row => row * ROW_H + bandsAbove(row) * BAND_H;
+  const totalH = run.map.totalRows * ROW_H + CHAPTERS.length * BAND_H;
+  const curNode = findNode(run, run.pos);
+  const curChapter = curNode ? (curNode.chapter || 0) : 0;
 
   const el = h('div', 'screen map-screen');
 
@@ -222,18 +267,31 @@ export function buildMap(run, onEnter, onDeck, onChar) {
   const scroll = h('div', 'map-scroll');
   const board = h('div', 'map-board');
   board.style.width = `${BOARD_W}px`;
-  board.style.height = `${run.map.totalRows * ROW_H}px`;
+  board.style.height = `${totalH}px`;
+
+  // 章节带：每章一条，显示章名与规则；当前章高亮，已过章置灰
+  CHAPTERS.forEach((cfg, ch) => {
+    const band = h('div', 'map-chapter-band'
+      + (ch === curChapter ? ' current' : '')
+      + (ch < curChapter ? ' passed' : ''));
+    band.style.top = `${chapterFirstRow[ch] * ROW_H + ch * BAND_H}px`;
+    band.style.width = `${BOARD_W}px`;
+    band.style.height = `${BAND_H}px`;
+    band.innerHTML = `<span class="mcb-name">${cfg.subtitle} · ${cfg.name}</span>`
+      + `<span class="mcb-rule">${cfg.ruleName}</span>`;
+    board.appendChild(band);
+  });
 
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'map-edges');
   svg.setAttribute('width', BOARD_W);
-  svg.setAttribute('height', run.map.totalRows * ROW_H);
+  svg.setAttribute('height', totalH);
   svg.innerHTML = '';
   board.appendChild(svg);
 
   const posOf = n => ({
     x: n.col * (BOARD_W - NODE_SIZE) + NODE_SIZE / 2,
-    y: n.row * ROW_H + NODE_SIZE / 2
+    y: yOf(n.row) + NODE_SIZE / 2
   });
 
   // 连线
@@ -260,17 +318,20 @@ export function buildMap(run, onEnter, onDeck, onChar) {
     for (const n of row) {
       const meta = NODE_META[n.type];
       const state = nodeState(run, n);
+      const isGuard = !!n.guardian;
       const node = h('div', 'mnode'
         + (n.type === 'boss' ? ' boss' : '')
         + (n.type === 'elite' ? ' elite' : '')
+        + (isGuard ? ' guardian' : '')
         + ` ${state}`);
       const p = posOf(n);
-      const size = n.type === 'boss' ? NODE_SIZE + 16 : NODE_SIZE;
+      const size = n.type === 'boss' ? NODE_SIZE + 16 : (isGuard ? NODE_SIZE + 8 : NODE_SIZE);
       node.style.left = `${p.x - size / 2}px`;
       node.style.top = `${p.y - size / 2}px`;
       node.style.width = `${size}px`;
       node.style.height = `${size}px`;
-      node.innerHTML = `<div class="icon">${meta.icon}</div><div class="label">${meta.label}</div>`;
+      const nodeLabel = isGuard ? (n.guardianName || '守卫') : meta.label;
+      node.innerHTML = `<div class="icon">${meta.icon}</div><div class="label">${nodeLabel}</div>`;
       if (state === 'available') {
         node.onclick = () => onEnter(n.id);
       }
@@ -294,8 +355,9 @@ export function buildMap(run, onEnter, onDeck, onChar) {
     const cur = findNode(run, run.pos);
     const row = cur ? cur.row : 0;
     const avail = run.map.rows.find(r => r.some(n => run.available.includes(n.id)));
-    const target = (avail ? avail[0].row : row) - 2;
-    scroll.scrollTop = Math.max(0, target * ROW_H);
+    const target = Math.max(0, (avail ? avail[0].row : row) - 2);
+    // 锚点取目标行所在章节带的顶部，保证当前章标题始终可见
+    scroll.scrollTop = Math.max(0, yOf(target) - BAND_H * (bandsAbove(target) > 0 ? 1 : 0));
   });
 
   return el;
@@ -312,7 +374,7 @@ export function buildReward({ gold, cards, relic, title = '战利品' }, onPick,
     const r = RELICS[relic];
     const chip = h('div', 'choice');
     chip.style.marginBottom = '22px';
-    chip.innerHTML = `<div class="ct">遗物 · ${r.name}</div><div class="cd">${r.desc}</div>`;
+    chip.innerHTML = `<div class="ct">遗物 · ${r.name}</div><div class="cd">${r.desc}</div>${relicSetNote(relic)}`;
     el.appendChild(chip);
   }
 
@@ -442,7 +504,7 @@ export function buildShop(run, stock, onBuyCard, onBuyRelic, onBuyRemove, onLeav
   if (stock.relic) {
     const r = RELICS[stock.relic.id];
     const box = h('div', 'shop-relic');
-    box.innerHTML = `<div class="sr-icon">${r.icon}</div><div><div class="ct">${r.name}</div><div class="cd">${r.desc}</div></div>`;
+    box.innerHTML = `<div class="sr-icon">${r.icon}</div><div><div class="ct">${r.name}</div><div class="cd">${r.desc}</div>${relicSetNote(stock.relic.id)}</div>`;
     list.appendChild(rowFor(box, stock.relic.price, run.gold < stock.relic.price, onBuyRelic));
   }
 
@@ -471,7 +533,7 @@ export function buildTreasure(relics, onPick) {
   relics.forEach(id => {
     const r = RELICS[id];
     const box = h('div', 'choice relic-choice');
-    box.innerHTML = `<div class="ct">${r.icon} ${r.name}</div><div class="cd">${r.desc}</div>`;
+    box.innerHTML = `<div class="ct">${r.icon} ${r.name}</div><div class="cd">${r.desc}</div>${relicSetNote(id)}`;
     box.onclick = () => onPick(id);
     row.appendChild(box);
   });
@@ -515,7 +577,7 @@ export function buildEnd(win, run, onRestart) {
   el.appendChild(h('div', 'big', win ? '通　关' : '你　死　了'));
   el.appendChild(h('div', 'sub', win
     ? `${run.character.name} 把命运之骰踩碎了`
-    : `倒在${node ? `第 ${node.row + 1} 层` : '地牢深处'}`));
+    : `倒在${node ? floorLabel(run) : '地牢深处'}`));
   el.appendChild(h('div', 'stat', `击杀 ${run.stats.kills} 个敌人　·　共 ${run.stats.turns} 回合`));
   el.appendChild(h('div', 'stat', `卡组 ${run.deck.length} 张　·　遗物 ${run.relics.length} 个　·　金币 ${run.gold}`));
   const btn = h('button', 'btn primary', '再来一局');

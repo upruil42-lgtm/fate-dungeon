@@ -3,6 +3,7 @@
 import { CARDS } from './cards.js';
 import { RELICS } from './relics.js';
 import { applyRelic, rewardPool, rollRelic } from '../game/GameState.js';
+import { CHAPTERS } from './chapters.js';
 import { pick, shuffle } from '../util/tween.js';
 
 const rareCard = run => {
@@ -341,9 +342,16 @@ export const EVENTS = [
   }
 ];
 
-export function rollEvent(run, seen = []) {
-  const pool = EVENTS.filter(e => !seen.includes(e.id));
-  return pick(pool.length ? pool : EVENTS);
+export function rollEvent(run, seen = [], chapter = null) {
+  let base = EVENTS;
+  // 章节地图：事件从本章事件池抽，池空（或旧存档 chapter 为空）则回退全池
+  if (chapter !== null && CHAPTERS[chapter] && CHAPTERS[chapter].events.length) {
+    const ids = CHAPTERS[chapter].events;
+    const chapterEvents = EVENTS.filter(e => ids.includes(e.id));
+    if (chapterEvents.length) base = chapterEvents;
+  }
+  const pool = base.filter(e => !seen.includes(e.id));
+  return pick(pool.length ? pool : base);
 }
 
 export function eventCards(run) {

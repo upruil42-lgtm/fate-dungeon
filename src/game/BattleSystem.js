@@ -1,11 +1,12 @@
 import { CARDS } from '../data/cards.js';
 import { ENEMIES } from '../data/enemies.js';
-import { RELICS } from '../data/relics.js';
+import { RELICS, hasSet } from '../data/relics.js';
 import {
   createPool, rollValue, isPayable, selectionValid,
   sumDice, colorsOf, greenCount, makeDie, patternOf
 } from './DiceSystem.js';
 import { CHARACTERS, DEFAULT_CHARACTER_ID } from '../data/characters.js';
+import { CHAPTERS, modifierOf } from '../data/chapters.js';
 import { shuffle, sleep } from '../util/tween.js';
 
 // 无头模拟时把过场等待压到 0
@@ -20,14 +21,21 @@ const FREE_PLAY_LIMIT = 2; // 每回合 0 费牌上限
 const RAGE_CAP = 15;       // 战意上限
 
 export class Battle {
-  constructor({ enemyId, run, depth = 0, hooks = {} }) {
+  constructor({ enemyId, run, depth = 0, chapter = 0, guardian = false, hooks = {} }) {
     this.hooks = hooks;
     this.run = run;
     this.character = run.character || CHARACTERS[DEFAULT_CHARACTER_ID];
     const def = ENEMIES[enemyId];
 
-    // 越深的敌人血量越高（玩家在深层也拿了更多牌）
-    const scale = Math.min(1.35, 1 + 0.05 * depth);
+    // 章节难度阶梯：每章一个基准倍率，章内按层小幅递增。
+    // 旧调用（测试/模拟）不传 chapter，等价于第一章、depth 直接用，行为与原来一致。
+    const cfg = CHAPTERS[chapter] || CHAPTERS[0];
+    const mod = modifierOf(chapter);
+    this.chapter = chapter;
+    this.chapterMod = mod;
+    const localDepth = Number.isInteger(chapter) && chapter >= 0 ? Math.max(0, depth - chapter * 4) : depth;
+    let scale = cfg.hpScale * (1 + 0.03 * localDepth);
+    if (mod.enemyHp) scale *= mod.enemyHp;
     const enemyHp = Math.round(def.hp * scale);
 
     this.enemy = {
@@ -53,7 +61,8 @@ export class Battle {
     this.rerollPool = 6
       + (this.character.rerollBonus ? 4 : 0)      // 赌徒被动
       + (this.run.relics.includes('luckyCoin') ? 3 : 0);
-    this.rerollTurnCap = this.character.rerollTurnCap || 2;
+    // 章节规则「墓窟之塞」：每回合重投上限 -1（最少仍保留 1 次）
+    this.rerollTurnCap = Math.max(1, (this.character.rerollTurnCap || 2) + (mod.rerollPerTurn || 0));
     this.rerollsLeft = 0;   // 本回合还可重投次数
     this.greenRerolls = 0;  // 本回合绿骰已返还次数，上限 1
     this.activeLeft = this.character.activeUses || 0;
@@ -109,13 +118,23 @@ export class Battle {
   // ---------- 生命周期 ----------
   async start() {
     // 遗物：荆棘王冠 / 诅咒神像 / 凤凰羽
-    if (this.run.relics.includes('thornCrown')) this.addStat('player', 'thorns', 3);
+    // 套装「不朽壁垒」：荆棘反伤 3 → 5，且战斗开始获得 8 格挡
+    if (this.run.relics.includes('thornCrown')) {
+      this.addStat('player', 'thorns', hasSet(this.run, 'bulwark') ? 5 : 3);
+    }
     if (this.run.relics.includes('cursedIdol')) this.addStat('enemy', 'poison', 4);
     if (this.run.relics.includes('phoenixFeather') && this.hp < this.maxHp * 0.4) {
       this.hp = Math.min(this.maxHp, this.hp + 14);
     }
     this.enemy.move = this.chooseIntent();
     await this.startPlayerTurn(true);
+    // 套装「不朽壁垒」：开局 +8 格挡。必须在 startPlayerTurn 的格挡衰减之后施加，
+    // 否则会被 keepBlock=0 的角色清掉。
+    if (hasSet(this.run, 'bulwark')) {
+      this.block += 8;
+      await this.hook('float', 'player', '+8', 'blk');
+      this.emit();
+    }
     // 遗物：沙漏吊坠 —— 战斗开始时多抽 1 张
     if (this.run.relics.includes('hourglassPendant')) {
       this.drawCards(1);
@@ -463,6 +482,11 @@ export class Battle {
     if (!diceToRoll.length) return;
     this.rerollPool--;
     this.rerollsLeft--;
+    // 套装「幸运三件套」：每次重投 +1 金币
+    if (hasSet(this.run, 'fortune')) {
+      this.run.gold += 1;
+      await this.hook('float', 'player', '+1 金', 'gold');
+    }
     for (const d of diceToRoll) { d.value = rollValue(d); this._postRoll(d); }
     this.refreshPattern();
     this.emit();
@@ -651,7 +675,12 @@ export class Battle {
       if (recent.length >= 2 && recent[recent.length - 1] === m.id && recent[recent.length - 2] === m.id) continue;
       for (let i = 0; i < (m.weight || 1); i++) pool.push(m);
     }
-    const move = pool[Math.floor(Math.random() * pool.length)] || moves[0];
+    let move = pool[Math.floor(Math.random() * pool.length)] || moves[0];
+    // 章节规则「血月侵蚀」：敌人攻击 +1。在选意图时生成一个修正副本，
+    // 使 HUD 意图文案与实际结算伤害都来自同一对象，保持一致。
+    if (this.chapterMod.enemyDmg && move.kind === 'attack') {
+      move = { ...move, dmg: move.dmg + this.chapterMod.enemyDmg };
+    }
     recent.push(move.id);
     if (recent.length > 3) recent.shift();
     return move;
@@ -662,10 +691,11 @@ export class Battle {
     this.over = true;
     this.won = win;
     this.phase = 'over';
-    // 遗物：吸血鬼獠牙 —— 击杀敌人回复 4 HP
+    // 遗物：吸血鬼獠牙 —— 击杀敌人回复 4 HP；套装「血猎契约」翻倍为 8
     if (win && this.run.relics.includes('vampireFang')) {
-      this.hp = Math.min(this.maxHp, this.hp + 4);
-      await this.hook('float', 'player', '+4', 'heal');
+      const heal = hasSet(this.run, 'bloodHunt') ? 8 : 4;
+      this.hp = Math.min(this.maxHp, this.hp + heal);
+      await this.hook('float', 'player', `+${heal}`, 'heal');
     }
     this.emit();
     await this.hook('end', win);
