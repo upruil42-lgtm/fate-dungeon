@@ -1,6 +1,7 @@
 import { CHARACTERS, DEFAULT_CHARACTER_ID } from '../data/characters.js';
-import { REWARD_POOL, cardPrice } from '../data/cards.js';
+import { REWARD_POOL, cardPrice, CARDS } from '../data/cards.js';
 import { RELIC_POOL } from '../data/relics.js';
+import { CONTRACTS, MAX_CONTRACTS } from '../data/contracts.js';
 import { shuffle, pick } from '../util/tween.js';
 
 const NORMAL_POOL = ['slime', 'skeleton', 'bats', 'cultist', 'warlock', 'moslime'];
@@ -113,10 +114,10 @@ export function buildMap() {
   return { rows: all, totalRows: all.length };
 }
 
-export function newRun(characterId = DEFAULT_CHARACTER_ID) {
+export function newRun(characterId = DEFAULT_CHARACTER_ID, contractIds = []) {
   const character = CHARACTERS[characterId] || CHARACTERS[DEFAULT_CHARACTER_ID];
   const map = buildMap();
-  return {
+  const run = {
     character,
     hp: character.hp,
     maxHp: character.hp,
@@ -128,8 +129,21 @@ export function newRun(characterId = DEFAULT_CHARACTER_ID) {
     pos: null,
     path: [],
     available: map.rows[0].map(n => n.id),
-    stats: { kills: 0, turns: 0 }
+    stats: { kills: 0, turns: 0 },
+    // 挑战契约：选中的契约 id 集合 + 效果标记位
+    contracts: {},
+    contractIds: []
   };
+  // 最多应用 MAX_CONTRACTS 个，忽略非法 id
+  const chosen = (Array.isArray(contractIds) ? contractIds : [])
+    .filter(id => CONTRACTS[id])
+    .slice(0, MAX_CONTRACTS);
+  for (const id of chosen) {
+    CONTRACTS[id].apply(run);
+    run.contractIds.push(id);
+  }
+  run.hp = Math.min(run.hp, run.maxHp);
+  return run;
 }
 
 export function findNode(run, id) {
@@ -176,11 +190,24 @@ export function rewardPool(run) {
 
 export function rollCardRewards(run, count = 3) {
   const extra = (run.character && run.character.rewardExtra) || [];
-  const pool = shuffle(rewardPool(run).filter(id => !run.deck.includes(id)));
+  let pool = shuffle(rewardPool(run).filter(id => !run.deck.includes(id)));
+  // 薄卡组契约：稀有牌权重翻倍（把稀有牌在池里复制一份再洗牌）
+  if (run.contracts && run.contracts.thinDeck) {
+    const rare = pool.filter(id => CARDS[id] && CARDS[id].rarity === 'rare');
+    pool = shuffle([...pool, ...rare]);
+  }
   // 流派保障：至少 1 张来自角色专属池，让构筑方向聚焦
   const style = pool.find(id => extra.includes(id));
   const cards = style ? [style, ...pool.filter(id => id !== style)] : pool;
-  return (cards.length >= count ? cards : shuffle(rewardPool(run))).slice(0, count);
+  // 去重（稀有牌复制后可能同名进结果），补足到 count
+  const uniq = [...new Set(cards)];
+  if (uniq.length < count) {
+    for (const id of shuffle(rewardPool(run))) {
+      if (uniq.length >= count) break;
+      if (!uniq.includes(id)) uniq.push(id);
+    }
+  }
+  return uniq.slice(0, count);
 }
 
 export function rollRelic(run) {

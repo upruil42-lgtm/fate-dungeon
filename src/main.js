@@ -662,9 +662,9 @@ function showCharacters() {
   for (const el of tags.values()) el.remove();
   tags.clear();
   document.getElementById('hud-stack').classList.add('hidden');
-  mount(Screens.buildCharacters(id => {
-    mount(Screens.buildCharDetail(id, showCharacters, () => {
-      run = newRun(id);
+    mount(Screens.buildCharacters(id => {
+    mount(Screens.buildCharDetail(id, showCharacters, (pickedId, contracts) => {
+      run = newRun(pickedId, contracts);
       document.getElementById('hud-stack').classList.remove('hidden');
       showMap();
     }));

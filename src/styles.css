@@ -456,8 +456,8 @@ html, body {
 
 /* ---------- 角色详情页 ---------- */
 .char-detail {
-  display: flex; gap: 26px; align-items: stretch;
-  max-width: 960px; width: 100%; padding: 18px;
+  display: flex; flex-direction: row; gap: 26px; align-items: stretch;
+  max-width: 960px; width: 100%; max-height: 100%; padding: 18px;
 }
 .cd-art-wrap {
   flex: 0 0 300px; border-radius: 14px; overflow: hidden;
@@ -469,7 +469,7 @@ html, body {
   content: ''; position: absolute; inset: 0;
   background: linear-gradient(180deg, transparent 70%, rgba(26,21,17,.85));
 }
-.cd-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow: hidden; }
+.cd-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; overflow-x: hidden; }
 .cd-name { font-size: 26px; letter-spacing: .2em; color: var(--accent, var(--gold)); margin: 0; }
 .cd-title { font-size: 11px; color: var(--muted); letter-spacing: .2em; }
 .cd-dice { display: flex; gap: 6px; align-items: center; margin: 2px 0 4px; }
@@ -480,7 +480,7 @@ html, body {
 }
 .cd-section h4 { margin: 0 0 4px; font-size: 12.5px; letter-spacing: .14em; color: var(--accent, var(--gold)); }
 .cd-section p { margin: 0; font-size: 12px; line-height: 1.7; color: #dcccad; }
-.cd-deck-sec { flex: 1; min-height: 0; overflow: auto; }
+.cd-deck-sec { flex: 0 0 auto; max-height: 150px; overflow: auto; }
 .cd-deck { display: flex; flex-direction: column; gap: 6px; }
 .cd-card {
   display: flex; gap: 10px; align-items: baseline;
@@ -489,11 +489,42 @@ html, body {
 .cd-card-name { flex: 0 0 auto; font-weight: bold; letter-spacing: .06em; }
 .t-attack { color: #e88a75; } .t-defend { color: #8ab4e0; } .t-skill { color: #b9d58a; } .t-curse { color: #9a8a9e; }
 .cd-card-desc { color: #a89877; }
+
+/* 挑战契约选择 */
+.cd-contract-sec { flex: 0 0 auto; padding: 9px 11px !important; }
+.cd-contract-hint { font-size: 10px; color: #a08a68; letter-spacing: .02em; margin-left: 8px; font-weight: normal; }
+.cd-contracts { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 7px; }
+.cd-contract {
+  display: flex; gap: 8px; align-items: flex-start; text-align: left;
+  padding: 7px 9px; border-radius: 8px; cursor: pointer;
+  background: rgba(30,24,20,.85); border: 1px solid rgba(120,96,64,.45);
+  color: #cbb993; transition: border-color .16s, background .16s, transform .12s;
+  font-family: inherit;
+}
+.cd-contract:hover { border-color: var(--accent, var(--gold)); background: rgba(48,38,28,.9); }
+.cd-contract.selected {
+  border-color: var(--accent, var(--gold)); background: rgba(90,66,34,.42);
+  box-shadow: inset 0 0 0 1px rgba(212,162,76,.35);
+}
+.ctc-icon { flex: 0 0 auto; font-size: 17px; line-height: 1.2; color: var(--accent, var(--gold)); }
+.ctc-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ctc-name { font-size: 12px; font-weight: bold; letter-spacing: .08em; color: #e0cba0; }
+.ctc-cost { font-size: 10.5px; color: #e08a78; line-height: 1.35; }
+.ctc-gain { font-size: 10.5px; color: #9fd08a; line-height: 1.35; }
+.cd-contract.shake { animation: ctc-shake .28s; }
+@keyframes ctc-shake {
+  0%,100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}
 .cd-actions { display: flex; gap: 10px; justify-content: flex-end; }
 .cd-back { background: rgba(60,50,40,.7); }
 @media (max-width: 760px) {
   .char-detail { flex-direction: column; overflow: auto; gap: 12px; }
   .cd-art-wrap { flex: none; width: 200px; margin: 0 auto; }
+  .cd-contracts { grid-template-columns: 1fr 1fr; }
+  .cd-contract { padding: 6px 8px; }
+  .ctc-cost, .ctc-gain { font-size: 10px; }
 }
 .char-card:hover {
   transform: translateY(-6px); border-color: var(--accent, var(--gold));
@@ -778,6 +809,13 @@ html, body {
   .cd-section h4 { font-size: 11px; margin-bottom: 2px; }
   .cd-section p { font-size: 10.5px; line-height: 1.55; }
   .cd-card { font-size: 10px; line-height: 1.45; }
+  .cd-contract-sec { padding: 5px 8px !important; }
+  .cd-contracts { grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 4px; }
+  .cd-contract { padding: 4px 6px; gap: 5px; border-radius: 6px; }
+  .ctc-icon { font-size: 13px; }
+  .ctc-name { font-size: 10.5px; }
+  .ctc-cost, .ctc-gain { font-size: 9px; line-height: 1.3; }
+  .cd-contract-hint { font-size: 9px; }
   .cd-actions { padding-top: 4px; }
   .cd-actions .btn { padding: 9px 14px; font-size: 12px; }
 

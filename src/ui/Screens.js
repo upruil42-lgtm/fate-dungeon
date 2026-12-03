@@ -4,6 +4,7 @@ import { CARDS } from '../data/cards.js';
 import { RELICS } from '../data/relics.js';
 import { CHARACTERS, CHARACTER_IDS } from '../data/characters.js';
 import { COLORS } from '../data/dice.js';
+import { CONTRACTS, CONTRACT_IDS, MAX_CONTRACTS } from '../data/contracts.js';
 
 function h(tag, cls, html) {
   const el = document.createElement(tag);
@@ -98,6 +99,22 @@ export function buildCharDetail(id, onBack, onPick) {
       <div class="cd-section"><h4>被动 · ${c.passiveName}</h4><p>${c.passiveDesc}</p></div>
       <div class="cd-section cd-active"><h4>主动 · ${c.activeName} <span class="cd-uses">×${c.activeUses}/场</span></h4><p>${c.activeDesc}</p></div>
       <div class="cd-section"><h4>玩法风格</h4><p>${c.blurb}</p></div>
+      <div class="cd-section cd-contract-sec">
+        <h4>挑战契约 <span class="cd-contract-hint">自选 0~${MAX_CONTRACTS} 个 · 负面换强力收益</span></h4>
+        <div class="cd-contracts">
+          ${CONTRACT_IDS.map(cid => {
+            const k = CONTRACTS[cid];
+            return `<button class="cd-contract" data-contract="${cid}">
+              <span class="ctc-icon">${k.icon}</span>
+              <span class="ctc-body">
+                <span class="ctc-name">${k.name}</span>
+                <span class="ctc-cost">− ${k.cost}</span>
+                <span class="ctc-gain">＋ ${k.gain}</span>
+              </span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>
       <div class="cd-section cd-deck-sec"><h4>起始卡组（${c.deck.length} 张）</h4><div class="cd-deck">${deckRows}</div></div>
       <div class="cd-actions">
         <button class="btn cd-back">返回</button>
@@ -105,8 +122,30 @@ export function buildCharDetail(id, onBack, onPick) {
       </div>
     </div>
   `;
+  // 契约多选：最多 MAX_CONTRACTS 个，超限提示
+  const selected = new Set();
+  const cards = [...el.querySelectorAll('.cd-contract')];
+  const sync = () => {
+    cards.forEach(b => b.classList.toggle('selected', selected.has(b.dataset.contract)));
+    el.querySelector('.cd-contract-hint').textContent = selected.size
+      ? `已选 ${selected.size}/${MAX_CONTRACTS} · 负面换强力收益`
+      : `自选 0~${MAX_CONTRACTS} 个 · 负面换强力收益`;
+  };
+  cards.forEach(b => b.addEventListener('click', () => {
+    const cid = b.dataset.contract;
+    if (selected.has(cid)) selected.delete(cid);
+    else if (selected.size < MAX_CONTRACTS) selected.add(cid);
+    else {
+      // 超限抖动提示
+      b.classList.remove('shake');
+      void b.offsetWidth;
+      b.classList.add('shake');
+      return;
+    }
+    sync();
+  }));
   el.querySelector('.cd-back').onclick = onBack;
-  el.querySelector('.cd-go').onclick = () => onPick(id);
+  el.querySelector('.cd-go').onclick = () => onPick(id, [...selected]);
   return el;
 }
 

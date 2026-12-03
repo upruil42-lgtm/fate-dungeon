@@ -152,10 +152,15 @@ export class Battle {
       await this.hook('float', 'enemy', `毒+${this.character.plagueAura}`, 'poison');
     }
 
-    // 遗物：血色契约 / 诅咒神像 —— 每回合开始失去 HP
-    const hpCost = (this.run.relics.includes('bloodPact') ? 1 : 0)
-      + (this.run.relics.includes('cursedIdol') ? 1 : 0);
-    if (hpCost > 0 && this.turn > 1) {
+    // 遗物：血色契约 / 诅咒神像 —— 每回合开始失去 HP（首回合不结算）
+    const relicCost = (this.turn > 1)
+      ? (this.run.relics.includes('bloodPact') ? 1 : 0)
+        + (this.run.relics.includes('cursedIdol') ? 1 : 0)
+      : 0;
+    // 挑战契约「诅咒之血」：每回合开始 -2 HP（含首回合）
+    const bloodCost = (this.run.contracts && this.run.contracts.curseBlood) ? 2 : 0;
+    const hpCost = relicCost + bloodCost;
+    if (hpCost > 0) {
       this.hp -= hpCost;
       this.emit();
       if (this.hp <= 0) return this.endBattle(false);
@@ -167,11 +172,14 @@ export class Battle {
     // 骰袋重建：上回合用掉的骰子回来，临时骰消失
     this.dice = this.diceBag.slice();
 
-    this.drawCards(DRAW_PER_TURN);
+    // 挑战契约「骰狱」：少一颗骰，但每回合多抽 1 张、重投上限 +1
+    const diceHell = this.run.contracts && this.run.contracts.diceHell;
+    this.drawCards(DRAW_PER_TURN + (diceHell ? 1 : 0));
 
     const blocked = this.player.statuses.noReroll ? true : false;
     delete this.player.statuses.noReroll;
-    this.rerollsLeft = blocked ? 0 : Math.min(this.rerollPool, this.rerollTurnCap);
+    const turnCap = this.rerollTurnCap + (diceHell ? 1 : 0);
+    this.rerollsLeft = blocked ? 0 : Math.min(this.rerollPool, turnCap);
     this.freePlayed = 0;
 
     for (const d of this.dice) {
@@ -301,6 +309,8 @@ export class Battle {
   }
 
   async resolve(effects, paid, card, bonus = null) {
+    // 玻璃心：每张牌的攻击加成只结算一次（多段 dmg 时不重复）
+    this._glassUsed = false;
     let bonusDmg = bonus && bonus.dmg ? bonus.dmg : 0;
     let bonusBlk = bonus && bonus.blk ? bonus.blk : 0;
     for (const e of effects) {
@@ -313,6 +323,10 @@ export class Battle {
           if (e.mult) amount = Math.round(amount * e.mult);
           amount += Math.min(this.stat('player', 'rage'), RAGE_CAP);
           if (this.run.relics.includes('bloodPact')) amount += 2;
+          // 挑战契约「玻璃心」：攻击牌伤害 +3（整张牌只加一次）
+          if (this.run.contracts && this.run.contracts.glassHeart && card && card.type === 'attack') {
+            if (!this._glassUsed) { amount += 3; this._glassUsed = true; }
+          }
           // 骰型伤害加成在倍率之后、增减益之前结算，且整张牌只加一次
           if (bonusDmg) { amount += bonusDmg; bonusDmg = 0; }
           if (this.stat('player', 'weak') > 0) amount = Math.floor(amount * 0.75);
