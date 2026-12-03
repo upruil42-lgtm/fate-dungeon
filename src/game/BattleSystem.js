@@ -3,7 +3,7 @@ import { ENEMIES } from '../data/enemies.js';
 import { RELICS } from '../data/relics.js';
 import {
   createPool, rollValue, isPayable, selectionValid,
-  sumDice, colorsOf, greenCount, makeDie
+  sumDice, colorsOf, greenCount, makeDie, patternOf
 } from './DiceSystem.js';
 import { CHARACTERS, DEFAULT_CHARACTER_ID } from '../data/characters.js';
 import { shuffle, sleep } from '../util/tween.js';
@@ -61,6 +61,15 @@ export class Battle {
     this.phase = 'init';
     this.over = false;
     this.won = false;
+
+    // 骰型系统：投骰后判定的当前骰型 + 本回合首牌加成的消耗标记
+    this.pattern = 'high';
+    this.patternUsed = false;
+  }
+
+  // 骰子集合变化时重算骰型（所有改骰点/增删骰的路径都要调用）
+  refreshPattern() {
+    this.pattern = patternOf(this.dice);
   }
 
   // ---------- 便捷访问 ----------
@@ -179,6 +188,10 @@ export class Battle {
       }
     }
 
+    // 骰型：本回合重置消耗标记并判定当前骰型
+    this.patternUsed = false;
+    this.refreshPattern();
+
     this.phase = 'player';
     this.hook('banner', `第 ${this.turn} 回合`);
     this.emit();
@@ -243,16 +256,36 @@ export class Battle {
 
     await this.hook('cardFx', card, paid);
 
-    const effects = [...card.effects];
+    // 深拷贝 effect，避免骰型加成 / 颜色加成因共享静态数据而污染卡池
+    const effects = (card.effects || []).map(e => ({ ...e }));
     const colorSet = colorsOf(paid);
     if (card.colorBonus) {
       // 紫骰 = 万能骰：触发所有颜色加成
       const wild = colorSet.has('purple');
       for (const [color, extra] of Object.entries(card.colorBonus)) {
-        if (colorSet.has(color) || wild) effects.push(...extra);
+        if (colorSet.has(color) || wild) effects.push(...extra.map(e => ({ ...e })));
       }
     }
-    await this.resolve(effects, paid, card);
+
+    // 骰型加成：本回合首张「付费牌」触发一次（0 费牌不消耗）
+    let bonus = null;
+    const isPaid = paid.length > 0;
+    if (isPaid && !this.patternUsed && this.pattern !== 'high') {
+      const hasDmg = effects.some(e => e.t === 'dmg');
+      const hasBlk = effects.some(e => e.t === 'blk');
+      bonus = { dmg: 0, blk: 0 };
+      if (this.pattern === 'pair') {
+        if (hasDmg) bonus.dmg = 2; else if (hasBlk) bonus.blk = 3;
+      } else if (this.pattern === 'triple') {
+        if (hasDmg) bonus.dmg = 6; else if (hasBlk) bonus.blk = 8;
+      }
+      this.patternUsed = true;
+      // 顺子/大顺的抽牌、重投加成走额外 effect
+      if (this.pattern === 'straight') effects.push({ t: 'draw', n: 1 });
+      else if (this.pattern === 'grand') effects.push({ t: 'draw', n: 1 }, { t: 'reroll', n: 1 });
+      await this.hook('pattern', this.pattern, bonus);
+    }
+    await this.resolve(effects, paid, card, bonus);
 
     // 狂战士被动：战意 —— 每打出一张攻击牌获得战意
     if (card.type === 'attack' && this.character.ragePerAttack) {
@@ -267,7 +300,9 @@ export class Battle {
     return true;
   }
 
-  async resolve(effects, paid, card) {
+  async resolve(effects, paid, card, bonus = null) {
+    let bonusDmg = bonus && bonus.dmg ? bonus.dmg : 0;
+    let bonusBlk = bonus && bonus.blk ? bonus.blk : 0;
     for (const e of effects) {
       if (this.over) return;
       switch (e.t) {
@@ -278,6 +313,8 @@ export class Battle {
           if (e.mult) amount = Math.round(amount * e.mult);
           amount += Math.min(this.stat('player', 'rage'), RAGE_CAP);
           if (this.run.relics.includes('bloodPact')) amount += 2;
+          // 骰型伤害加成在倍率之后、增减益之前结算，且整张牌只加一次
+          if (bonusDmg) { amount += bonusDmg; bonusDmg = 0; }
           if (this.stat('player', 'weak') > 0) amount = Math.floor(amount * 0.75);
           if (this.stat('enemy', 'vulnerable') > 0) amount = Math.floor(amount * 1.5);
           if (this.lowHpActive) amount = Math.round(amount * (1 + this.lowHpActive));
@@ -286,6 +323,7 @@ export class Battle {
         }
         case 'blk': {
           let amount = (e.base || 0) + (e.diceSum ? sumDice(paid) : 0);
+          if (bonusBlk) { amount += bonusBlk; bonusBlk = 0; }
           if (amount > 0) {
             this.block += amount;
             await this.hook('float', 'player', `+${amount}`, 'blk');
@@ -370,6 +408,7 @@ export class Battle {
             this.dice.push(...added);
             await this.hook('addDice', added);
           }
+          this.refreshPattern(); // 骰子操作后骰型可能变化
           break;
         }
       }
@@ -411,6 +450,7 @@ export class Battle {
     this.rerollPool--;
     this.rerollsLeft--;
     for (const d of diceToRoll) { d.value = rollValue(d); this._postRoll(d); }
+    this.refreshPattern();
     this.emit();
     await this.hook('roll', diceToRoll, { first: false });
     this.emit();
@@ -428,6 +468,7 @@ export class Battle {
       const target = this.dice.filter(d => !d.locked && !d.sealed);
       if (!target.length) return false;
       for (const d of target) { d.value = rollValue(d); this._postRoll(d); }
+      this.refreshPattern();
       this.emit();
       await this.hook('roll', target, { first: false });
       acted = true;
@@ -458,6 +499,7 @@ export class Battle {
       const open = this.dice.filter(d => !d.sealed && d.value < d.maxFace);
       if (!open.length) return false;
       for (const d of open) d.value = Math.min(d.maxFace, d.value + 1);
+      this.refreshPattern();
       await this.hook('settle', this.dice);
       acted = true;
     } else if (id === 'berserker') {

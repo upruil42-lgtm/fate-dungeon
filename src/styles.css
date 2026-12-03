@@ -169,6 +169,36 @@ html, body {
   border: 1px solid rgba(212,162,76,.4); color: var(--gold); cursor: help;
 }
 
+/* ---------- 骰型徽章 ---------- */
+.pattern-chip {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 9px; padding: 5px 9px;
+  border-radius: 9px; background: rgba(255,255,255,.04);
+  border: 1px solid var(--line); cursor: help;
+  transition: border-color .2s, box-shadow .2s, opacity .2s;
+}
+.pattern-chip .pc-icon {
+  font-size: 16px; line-height: 1; color: var(--muted);
+  min-width: 30px; text-align: center; letter-spacing: -2px;
+}
+.pattern-chip .pc-body { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.pattern-chip .pc-name { font-size: 12px; letter-spacing: .1em; color: var(--text); }
+.pattern-chip .pc-desc { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.pattern-chip .pc-state {
+  font-size: 10px; padding: 2px 6px; border-radius: 5px;
+  background: rgba(255,255,255,.06); color: var(--muted); white-space: nowrap;
+}
+/* 可用（非散牌、未消耗）高亮 */
+.pattern-chip.ready { border-color: rgba(212,162,76,.55); background: rgba(212,162,76,.09); }
+.pattern-chip.ready .pc-icon { color: var(--gold); text-shadow: 0 0 10px rgba(212,162,76,.5); }
+.pattern-chip.ready .pc-name { color: var(--gold); }
+.pattern-chip.ready .pc-state { background: rgba(212,162,76,.2); color: var(--gold); }
+/* 已消耗：淡化 */
+.pattern-chip.used { opacity: .55; }
+.pattern-chip.used .pc-state { text-decoration: line-through; }
+/* 大顺额外金光 */
+.pattern-chip[data-pattern="grand"].ready { box-shadow: 0 0 14px rgba(212,162,76,.25); }
+
 /* ---------- 提示 ---------- */
 #hint {
   position: absolute; bottom: 238px; z-index: 30; left: 50%; transform: translateX(-50%);
@@ -598,6 +628,13 @@ html, body {
   #player-panel .block-chip,
   #player-panel .gold-chip { font-size: 10px; padding: 1px 6px; }
   #player-panel .status-row { grid-column: 1 / -1; margin-top: 0; justify-content: flex-start; }
+  #player-panel #pattern-chip {
+    grid-column: 1 / -1; margin: 0; padding: 3px 8px; gap: 6px;
+  }
+  #player-panel .pattern-chip .pc-icon { font-size: 13px; min-width: 24px; }
+  #player-panel .pattern-chip .pc-name { font-size: 11px; }
+  #player-panel .pattern-chip .pc-desc { font-size: 9px; }
+  #player-panel .pattern-chip .pc-state { font-size: 9px; padding: 1px 5px; }
   #player-panel #relic-row { margin: 0; flex-wrap: nowrap; gap: 3px; overflow: hidden; max-width: 76px; }
   #player-panel .relic { width: 18px; height: 18px; font-size: 10px; border-radius: 5px; }
 

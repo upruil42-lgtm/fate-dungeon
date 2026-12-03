@@ -1,5 +1,6 @@
 import { intentText, intentClass } from '../data/enemies.js';
 import { RELICS } from '../data/relics.js';
+import { PATTERN_INFO } from '../game/DiceSystem.js';
 
 const STATUS_META = {
   vulnerable: { label: '易伤', cls: 'vuln' },
@@ -27,6 +28,7 @@ export class HUD {
     this.playerBlock = $('player-block');
     this.playerGold = $('player-gold');
     this.playerStatus = $('player-status');
+    this.patternChip = $('pattern-chip');
     this.relicRow = $('relic-row');
 
     this.btnReroll = $('btn-reroll');
@@ -80,6 +82,19 @@ export class HUD {
     this.playerBlock.classList.toggle('hidden', battle.block <= 0);
     this.playerGold.textContent = battle.run.gold;
     this.playerStatus.innerHTML = this.statusChips(battle.player.statuses);
+
+    // 骰型徽章：常驻显示当前骰型 + 加成 + 本回合是否可用
+    const pat = PATTERN_INFO[battle.pattern] || PATTERN_INFO.high;
+    this.patternChip.classList.remove('hidden');
+    this.patternChip.dataset.pattern = battle.pattern;
+    this.patternChip.classList.toggle('used', !!battle.patternUsed);
+    this.patternChip.classList.toggle('ready', !battle.patternUsed && battle.pattern !== 'high');
+    this.patternChip.querySelector('.pc-icon').textContent = pat.icon;
+    this.patternChip.querySelector('.pc-name').textContent = pat.name;
+    this.patternChip.querySelector('.pc-desc').textContent = pat.badge || pat.desc;
+    this.patternChip.querySelector('.pc-state').textContent =
+      battle.pattern === 'high' ? '—' : (battle.patternUsed ? '已用' : '可用');
+    this.patternChip.title = `当前骰型「${pat.name}」：${pat.desc}。本回合首张付费牌触发一次。`;
 
     this.relicRow.innerHTML = battle.run.relics
       .map(id => {

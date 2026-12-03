@@ -12,7 +12,7 @@ import { CARDS, costHint } from './data/cards.js';
 import { ENEMIES } from './data/enemies.js';
 import { RELIC_POOL } from './data/relics.js';
 import { rollEvent } from './data/events.js';
-import { selectionValid } from './game/DiceSystem.js';
+import { selectionValid, PATTERN_INFO } from './game/DiceSystem.js';
 import { cardEl } from './ui/CardUI.js';
 import { HUD } from './ui/HUD.js';
 import * as Screens from './ui/Screens.js';
@@ -130,18 +130,24 @@ function hint() {
   if (ui.selectedCardIdx < 0) {
     // 手机竖屏：屏幕窄且提示条在怪物头顶，只留最短提示
     if (isPortraitPhone()) {
-      return battle.character.activeName && battle.activeLeft > 0
+      const pinfo = PATTERN_INFO[battle.pattern] || PATTERN_INFO.high;
+      const ptag = battle.pattern === 'high' ? '' : ` · ${pinfo.name}${battle.patternUsed ? '已用' : '待触发'}`;
+      return (battle.character.activeName && battle.activeLeft > 0
         ? `点卡出牌 · 主动×${battle.activeLeft} · 重投${battle.rerollsLeft > 0 ? '可' : '无'}`
-        : '点卡出牌 · 点骰子锁定';
+        : '点卡出牌 · 点骰子锁定') + ptag;
     }
     const free = `免费牌 ${battle.freePlayed || 0}/2`;
     const rr = `重投 ${battle.rerollsLeft > 0 ? '可' : '无'}（池 ${battle.rerollPool}）`;
     const act = battle.character.activeName && battle.activeLeft > 0
       ? ` · 主动×${battle.activeLeft}` : '';
+    const pinfo = PATTERN_INFO[battle.pattern] || PATTERN_INFO.high;
+    const pat = battle.pattern === 'high'
+      ? '散牌'
+      : `骰型「${pinfo.name}」${pinfo.desc}${battle.patternUsed ? '（已用）' : '（首牌触发）'}`;
     if (isNarrow()) {
-      return `点卡出牌/点骰锁 · ${free} · ${rr}${act}`;
+      return `点卡出牌/点骰锁 · ${free} · ${rr}${act} · ${pat}`;
     }
-    return `点击卡牌出牌 · 点骰子锁定　·　${free}　·　${rr}${act}`;
+    return `点击卡牌出牌 · 点骰子锁定　·　${free}　·　${rr}${act}　·　${pat}`;
   }
   const entry = battle.hand[ui.selectedCardIdx];
   if (!entry) return '';
@@ -390,6 +396,17 @@ function makeHooks() {
       fx.burst(new THREE.Vector3(0, 1.4, 1.45), 0xd4a24c, 8, 0.45);
     },
     sfx: n => sfx(n),
+    pattern: (pat, bonus) => {
+      const label = PATTERN_INFO[pat] ? PATTERN_INFO[pat].name : pat;
+      const bits = [];
+      if (bonus && bonus.dmg) bits.push(`伤害+${bonus.dmg}`);
+      else if (bonus && bonus.blk) bits.push(`格挡+${bonus.blk}`);
+      else if (pat === 'straight') bits.push('抽1');
+      else if (pat === 'grand') bits.push('抽1·重投+1');
+      const text = bits.length ? `${label}！ ${bits.join('')}` : `${label}！`;
+      hud.showBanner(text);
+      sfx('reward');
+    },
     end: async win => {
       await onBattleEnd(win);
     }
@@ -662,6 +679,7 @@ function startGame() {
 // ---------- 调试钩子（自动化测试用） ----------
 window.__debug = {
   get run() { return run; },
+  get battle() { return battle; },
   showShop, showEvent, showTreasure, showCampfire,
   // 单独召唤一只怪物（截图/建模预览用），不进入真实战斗
   spawnEnemy(id) {
